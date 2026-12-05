@@ -64,6 +64,11 @@ Deno.serve(async (req) => {
     .order("version_no", { ascending: false }).limit(1).maybeSingle();
   if (!brief) return json({ error: "Approve the brief first. The calendar is built only from an approved brief." }, 409);
 
+  // When the reviewer asks for changes, revise the latest calendar (including any human edits) instead of starting over.
+  const { data: current } = feedback ? await supabase.from("campaign_versions").select("content, version_no")
+    .eq("campaign_id", campaign_id).eq("stage", "calendar").order("version_no", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+
   const prompt = `You are a senior social media strategist at an Indian marketing agency.
 Plan one month of social media posts for this client.
 
@@ -72,7 +77,7 @@ Brand: ${campaign.brand_name}
 Month starts: ${campaign.month_start}
 Approved brief (v${brief.version_no}):
 ${JSON.stringify(brief.content, null, 2)}
-${feedback ? `\nReviewer feedback on the previous calendar, apply it:\n${feedback}\n` : ""}
+${current ? `\nCurrent calendar (v${current.version_no}, may include the reviewer's own edits; keep what the feedback does not ask to change):\n${JSON.stringify(current.content.posts)}\n` : ""}${feedback ? `\nReviewer feedback, apply it:\n${feedback}\n` : ""}
 Rules:
 - Every date must fall inside that calendar month.
 - Follow the posting frequency and platforms in the brief; if missing, use 3 posts a week on Instagram.

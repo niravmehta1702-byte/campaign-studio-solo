@@ -39,6 +39,7 @@
 <header><div><b>Campaign Studio Solo</b> <small>· brief → calendar, with approvals</small></div><div id="who"></div></header>
 <main id="app"><div class="card">Loading…</div></main>
 <div id="toast"></div>
+<div id="busy" style="display:none;position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:9;place-items:center;font-size:18px;font-weight:600;text-align:center"><div>🤖 Claude is rewriting the calendar…<br><span class="muted">about a minute, please don't click anything</span></div></div>
 
 <script type="module">
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
@@ -166,7 +167,7 @@ async function saveVersion(c, stage, content, created_by = "human") {
   if (error) throw error;
 }
 
-async function decide(c, v, decision, note) {
+async function decide(c, v, decision, note, refresh = true) {
   const { error: e1 } = await sb.from("campaign_approvals").insert({ campaign_id: c.id, version_id: v.id, decision, note: note || null });
   if (e1) return toast(e1.message);
   if (decision === "approved") {
@@ -175,7 +176,7 @@ async function decide(c, v, decision, note) {
     await sb.from("campaigns").update({ current_stage: v.stage === "brief" ? "calendar" : "done" }).eq("id", c.id);
   }
   toast(decision === "approved" ? "Approved and locked." : "Changes requested.");
-  route();
+  if (refresh) route();
 }
 
 function reviewBar(c, v, onChanges) {
@@ -206,11 +207,12 @@ function renderBrief(c, v, all) {
 }
 
 async function generate(c, feedback) {
-  const btn = $("#gen"); if (btn) { btn.disabled = true; btn.textContent = "Claude is planning the month… (about a minute)"; }
+  $("#busy").style.display = "grid";
   const { data, error } = await sb.functions.invoke("generate-calendar", { body: { campaign_id: c.id, feedback } });
+  $("#busy").style.display = "none";
   if (error) {
     let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {}
-    toast(msg); if (btn) { btn.disabled = false; btn.textContent = "Generate calendar with AI"; } return;
+    toast(msg); return;
   }
   toast("Calendar v" + data.version.version_no + " ready for review."); route();
 }
@@ -228,7 +230,7 @@ function renderCalendar(c, v, all, briefOk) {
       ${locked ? "" : `<button class="primary" id="gen">${v ? "Regenerate with AI" : "Generate calendar with AI"}</button>`}
       ${v && !locked ? `<button id="savec">Save my edits as v${v.version_no + 1}</button>` : ""}
     </div>
-    ${reviewBar(c, v, async (note) => { await decide(c, v, "changes_requested", note); generate(c, note); })}${history(all)}`;
+    ${reviewBar(c, v, async (note) => { await decide(c, v, "changes_requested", note, false); await generate(c, note); })}${history(all)}`;
   if ($("#gen")) $("#gen").onclick = () => generate(c);
   if ($("#savec")) $("#savec").onclick = async () => {
     const edited = [...$("#cal").querySelectorAll("tbody tr")].map((tr) => Object.fromEntries([...tr.children].map((td) => [td.dataset.k, td.textContent.trim()])));
