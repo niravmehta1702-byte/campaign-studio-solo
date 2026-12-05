@@ -147,3 +147,5 @@ textarea{min-height:84px;resize:vertical}
 form.locked input,form.locked textarea,form.locked select{background:var(--linen);color:var(--ink-soft);cursor:not-allowed}
 /* Toasts stay longer and sit above content */
 #toast{max-width:min(640px,92vw);text-align:center}
+#clientPick{width:100%;margin:var(--s1) 0 var(--s2);background:transparent;color:var(--linen);border:1px solid #3a3631;font-family:var(--serif);font-size:16px;padding:8px}
+#clientPick option{color:var(--ink);background:var(--canvas)}
