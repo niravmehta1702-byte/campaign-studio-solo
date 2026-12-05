@@ -168,13 +168,18 @@ async function saveVersion(c, stage, content, created_by = "human") {
 }
 
 async function decide(c, v, decision, note, refresh = true) {
-  const { error: e1 } = await sb.from("campaign_approvals").insert({ campaign_id: c.id, version_id: v.id, decision, note: note || null });
-  if (e1) return toast(e1.message);
+  // Only a version that is still "in review" can be decided on (guards against a stale screen).
+  const { data: fresh } = await sb.from("campaign_versions").select("status").eq("id", v.id).maybeSingle();
+  if (fresh?.status !== "in_review") { toast("This version was replaced by a newer one. Refreshing…"); route(); return false; }
   if (decision === "approved") {
-    const { error: e2 } = await sb.from("campaign_versions").update({ status: "approved" }).eq("id", v.id);
-    if (e2) return toast(e2.message);
+    const { error: e2 } = await sb.from("campaign_versions").update({ status: "approved" }).eq("id", v.id).eq("status", "in_review");
+    if (e2) { toast(e2.message); route(); return false; }
+    // Only one approved version per stage: older approved ones are retired.
+    await sb.from("campaign_versions").update({ status: "superseded" }).eq("campaign_id", c.id).eq("stage", v.stage).eq("status", "approved").neq("id", v.id);
     await sb.from("campaigns").update({ current_stage: v.stage === "brief" ? "calendar" : "done" }).eq("id", c.id);
   }
+  const { error: e1 } = await sb.from("campaign_approvals").insert({ campaign_id: c.id, version_id: v.id, decision, note: note || null });
+  if (e1) return toast(e1.message);
   toast(decision === "approved" ? "Approved and locked." : "Changes requested.");
   if (refresh) route();
 }
@@ -230,7 +235,7 @@ function renderCalendar(c, v, all, briefOk) {
       ${locked ? "" : `<button class="primary" id="gen">${v ? "Regenerate with AI" : "Generate calendar with AI"}</button>`}
       ${v && !locked ? `<button id="savec">Save my edits as v${v.version_no + 1}</button>` : ""}
     </div>
-    ${reviewBar(c, v, async (note) => { await decide(c, v, "changes_requested", note, false); await generate(c, note); })}${history(all)}`;
+    ${reviewBar(c, v, async (note) => { if (await decide(c, v, "changes_requested", note, false) !== false) await generate(c, note); })}${history(all)}`;
   if (locked) setupImages(c, v);
   if ($("#gen")) $("#gen").onclick = () => generate(c);
   if ($("#savec")) $("#savec").onclick = async () => {
@@ -242,6 +247,14 @@ function renderCalendar(c, v, all, briefOk) {
 // ---------- Bonus: AI image drafts (only for an approved calendar) ----------
 const showImg = (i, url) => { const td = $(`#img-${i}`); if (td) td.innerHTML = `<a href="${url}" target="_blank"><img src="${url}" style="width:130px;border-radius:8px;display:block"></a><button data-img="${i}" style="margin-top:4px;font-size:12px">↻ Redo</button>`; };
 async function setupImages(c, v) {
+  // Click handler first (one per render, replaced not stacked), then load any saved drafts.
+  $("#cal").onclick = async (e) => {
+    const b = e.target.closest("button[data-img]"); if (!b) return;
+    const i = +b.dataset.img; b.disabled = true; b.textContent = "Drawing… ~30s";
+    const { data, error } = await sb.functions.invoke("generate-image", { body: { version_id: v.id, index: i } });
+    if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} toast(msg); b.disabled = false; b.textContent = "🎨 Draft image"; return; }
+    showImg(i, data.url);
+  };
   const folder = `${user.id}/${c.id}`;
   const { data: files } = await sb.storage.from("campaign-images").list(folder);
   for (const f of files || []) {
@@ -249,13 +262,6 @@ async function setupImages(c, v) {
     const { data } = await sb.storage.from("campaign-images").createSignedUrl(`${folder}/${f.name}`, 3600);
     if (data) showImg(+m[1], data.signedUrl + "&t=" + Date.parse(f.updated_at || 0));
   }
-  $("#cal").addEventListener("click", async (e) => {
-    const b = e.target.closest("button[data-img]"); if (!b) return;
-    const i = +b.dataset.img; b.disabled = true; b.textContent = "Drawing… ~30s";
-    const { data, error } = await sb.functions.invoke("generate-image", { body: { version_id: v.id, index: i } });
-    if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} toast(msg); b.disabled = false; b.textContent = "🎨 Draft image"; return; }
-    showImg(i, data.url);
-  });
 }
 
 route();
