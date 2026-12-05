@@ -224,18 +224,38 @@ function renderCalendar(c, v, all, briefOk) {
   const cols = ["date", "platform", "pillar", "format", "title", "caption_idea"];
   $("#cal").innerHTML = `<h3>2. Calendar</h3>
     ${v ? `<p class="muted">${esc(v.content.summary || "")}</p>` : `<p class="muted">No calendar yet.</p>`}
-    ${posts.length ? `<table><thead><tr>${cols.map((k) => `<th>${k.replace("_", " ")}</th>`).join("")}</tr></thead><tbody>${posts.map((p, i) => `<tr data-i="${i}">${cols.map((k) => `<td data-k="${k}" ${locked ? "" : 'contenteditable="true"'}>${esc(p[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    ${posts.length ? `<table><thead><tr>${cols.map((k) => `<th>${k.replace("_", " ")}</th>`).join("")}${locked ? "<th>image (AI draft)</th>" : ""}</tr></thead><tbody>${posts.map((p, i) => `<tr data-i="${i}">${cols.map((k) => `<td data-k="${k}" ${locked ? "" : 'contenteditable="true"'}>${esc(p[k])}</td>`).join("")}${locked ? `<td class="img" id="img-${i}" style="width:140px"><button data-img="${i}">🎨 Draft image</button></td>` : ""}</tr>`).join("")}</tbody></table>
        ${locked ? "" : `<p class="muted">Tip: click any cell to edit, then “Save my edits” (makes a new version).</p>`}` : ""}
     <div class="row" style="margin-top:12px">
       ${locked ? "" : `<button class="primary" id="gen">${v ? "Regenerate with AI" : "Generate calendar with AI"}</button>`}
       ${v && !locked ? `<button id="savec">Save my edits as v${v.version_no + 1}</button>` : ""}
     </div>
     ${reviewBar(c, v, async (note) => { await decide(c, v, "changes_requested", note, false); await generate(c, note); })}${history(all)}`;
+  if (locked) setupImages(c, v);
   if ($("#gen")) $("#gen").onclick = () => generate(c);
   if ($("#savec")) $("#savec").onclick = async () => {
     const edited = [...$("#cal").querySelectorAll("tbody tr")].map((tr) => Object.fromEntries([...tr.children].map((td) => [td.dataset.k, td.textContent.trim()])));
     try { await saveVersion(c, "calendar", { ...v.content, posts: edited }); toast("Your edits saved for review."); route(); } catch (e) { toast(e.message); }
   };
+}
+
+// ---------- Bonus: AI image drafts (only for an approved calendar) ----------
+const showImg = (i, url) => { const td = $(`#img-${i}`); if (td) td.innerHTML = `<a href="${url}" target="_blank"><img src="${url}" style="width:130px;border-radius:8px;display:block"></a><button data-img="${i}" style="margin-top:4px;font-size:12px">↻ Redo</button>`; };
+async function setupImages(c, v) {
+  const folder = `${user.id}/${c.id}`;
+  const { data: files } = await sb.storage.from("campaign-images").list(folder);
+  for (const f of files || []) {
+    const m = f.name.match(new RegExp(`^v${v.version_no}-post(\\d+)\\.jpg$`)); if (!m) continue;
+    const { data } = await sb.storage.from("campaign-images").createSignedUrl(`${folder}/${f.name}`, 3600);
+    if (data) showImg(+m[1], data.signedUrl + "&t=" + Date.parse(f.updated_at || 0));
+  }
+  $("#cal").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-img]"); if (!b) return;
+    const i = +b.dataset.img; b.disabled = true; b.textContent = "Drawing… ~30s";
+    const { data, error } = await sb.functions.invoke("generate-image", { body: { version_id: v.id, index: i } });
+    if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} toast(msg); b.disabled = false; b.textContent = "🎨 Draft image"; return; }
+    showImg(i, data.url);
+  });
 }
 
 route();
