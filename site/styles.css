@@ -133,3 +133,17 @@ textarea{min-height:84px;resize:vertical}
 @media (max-width:900px){.shell{grid-template-columns:1fr}.sidebar{position:static;height:auto}.stats{grid-template-columns:1fr 1fr}.twocol,.briefgrid,.calendarlayout{grid-template-columns:1fr}main{padding:0 var(--s2) var(--s4)}.title{font-size:30px;line-height:38px}}
 .workflow .node.done,.workflow .node{background:none}
 .assetart{aspect-ratio:1/1;min-height:0}.assetart img{position:absolute;inset:0}
+/* Busy overlay: blocks every click while AI works */
+#busy{position:fixed;inset:0;z-index:70;background:rgba(243,238,231,.82);display:grid;place-items:center;cursor:wait}
+#busy[hidden]{display:none}
+.busybox{background:var(--canvas);border:var(--line);padding:var(--s4);text-align:center;display:flex;flex-direction:column;gap:var(--s2);align-items:center;min-width:min(420px,90vw)}
+.busytitle{font-family:var(--serif);font-size:26px;line-height:34px}
+.busytime{font-family:var(--serif);font-size:34px;color:var(--taupe)}
+.spin{width:34px;height:34px;border:2px solid var(--sand);border-top-color:var(--ink);border-radius:999px;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+/* Locked brief */
+.lockbar{background:var(--sage-tint);color:var(--ink);border-left:2px solid var(--sage);padding:var(--s2);margin-bottom:var(--s3)}
+form.locked input,form.locked textarea,form.locked select{background:var(--linen);color:var(--ink-soft);cursor:not-allowed}
+/* Toasts stay longer and sit above content */
+#toast{max-width:min(640px,92vw);text-align:center}
