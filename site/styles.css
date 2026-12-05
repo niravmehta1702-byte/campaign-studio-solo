@@ -132,3 +132,4 @@ textarea{min-height:84px;resize:vertical}
 #toast.show{opacity:1;transform:translateX(-50%)}
 @media (max-width:900px){.shell{grid-template-columns:1fr}.sidebar{position:static;height:auto}.stats{grid-template-columns:1fr 1fr}.twocol,.briefgrid,.calendarlayout{grid-template-columns:1fr}main{padding:0 var(--s2) var(--s4)}.title{font-size:30px;line-height:38px}}
 .workflow .node.done,.workflow .node{background:none}
+.assetart{aspect-ratio:1/1;min-height:0}.assetart img{position:absolute;inset:0}

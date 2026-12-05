@@ -1,7 +1,8 @@
 // Layer 2 end-to-end test: brief -> research -> calendar -> ideas -> creative -> 1 image, on the live site.
 // Uses Supabase anonymous sign-in (Nirav switches it ON only for the test, OFF after).
 // Spend guard: at most 6 calls to the AI function; a 1-week campaign keeps outputs small.
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
 const URL = process.argv[2] || "https://melodious-malabi-0f92b8.netlify.app";
 const SB = "https://xqherglphbthpkrgifso.supabase.co", KEY = "sb_publishable_k4IinDob_1q-qxxsRzQR7A_qgwC39SA";
 const SHOTS = process.env.SHOTS || "test-shots";
