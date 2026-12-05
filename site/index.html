@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaign Studio Solo</title>
+<style>
+  :root{--ink:#1d2433;--mute:#667085;--line:#e4e7ec;--bg:#f7f8fa;--brand:#4f46e5;--ok:#12805c;--warn:#b54708;--bad:#b42318;}
+  *{box-sizing:border-box} body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;align-items:center;justify-content:space-between;padding:14px 24px;background:#fff;border-bottom:1px solid var(--line)}
+  header b{font-size:17px} header small{color:var(--mute)}
+  main{max-width:1040px;margin:0 auto;padding:24px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}
+  h2{margin:0 0 12px;font-size:19px} h3{margin:0 0 10px;font-size:16px}
+  label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+  input,textarea,select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+  textarea{min-height:70px}
+  button{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  button.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+  button.warn{color:var(--warn);border-color:#fedf89;background:#fffaeb}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600}
+  .in_review{background:#fffaeb;color:var(--warn)} .approved{background:#ecfdf3;color:var(--ok)} .superseded{background:#f2f4f7;color:var(--mute)}
+  .steps{display:flex;gap:8px;margin-bottom:16px} .step{flex:1;padding:10px;border-radius:10px;background:#fff;border:1px solid var(--line);text-align:center;font-size:14px}
+  .step.on{border-color:var(--brand);color:var(--brand);font-weight:600} .step.done{background:#ecfdf3;color:var(--ok);border-color:#abefc6}
+  table{width:100%;border-collapse:collapse;font-size:14px} th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--mute);font-weight:600;font-size:12px;text-transform:uppercase}
+  td[contenteditable=true]{background:#fffef5;outline:1px dashed #fedf89}
+  .muted{color:var(--mute);font-size:13px} .err{color:var(--bad)} .list a{display:block;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;text-decoration:none;color:inherit;background:#fff}
+  .hist div{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;display:none}
+  @media(max-width:700px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div><b>Campaign Studio Solo</b> <small>· brief → calendar, with approvals</small></div><div id="who"></div></header>
+<main id="app"><div class="card">Loading…</div></main>
+<div id="toast"></div>
+
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+// Public settings (safe to ship in a web page: the database rules protect the data).
+const SUPABASE_URL = "https://xqherglphbthpkrgifso.supabase.co";
+const SUPABASE_KEY = "sb_publishable_k4IinDob_1q-qxxsRzQR7A_qgwC39SA";
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const toast = (m) => { const t = $("#toast"); t.textContent = m; t.style.display = "block"; setTimeout(() => (t.style.display = "none"), 3500); };
+const fmtDate = (d) => new Date(d).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+let user = null;
+
+// ---------- Router ----------
+async function route() {
+  const { data } = await sb.auth.getSession();
+  user = data.session?.user ?? null;
+  $("#who").innerHTML = user ? `<span class="muted">${esc(user.email)}</span> <button id="out">Log out</button>` : "";
+  if (user) $("#out").onclick = async () => { await sb.auth.signOut(); location.hash = ""; route(); };
+  if (!user) return loginView();
+  const m = location.hash.match(/^#c\/(.+)$/);
+  return m ? campaignView(m[1]) : homeView();
+}
+window.addEventListener("hashchange", route);
+sb.auth.onAuthStateChange(() => {});
+
+// ---------- Login ----------
+function loginView() {
+  $("#app").innerHTML = `
+  <div class="card" style="max-width:420px;margin:40px auto">
+    <h2>Log in</h2>
+    <label>Email</label><input id="em" type="email" autocomplete="email">
+    <label>Password (min 6 characters)</label><input id="pw" type="password" autocomplete="current-password">
+    <div class="row" style="margin-top:14px"><button class="primary" id="in">Log in</button><button id="up">Create account</button></div>
+    <p id="msg" class="muted"></p>
+  </div>`;
+  const go = async (signup) => {
+    const email = $("#em").value.trim(), password = $("#pw").value;
+    const r = signup ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
+    if (r.error) return ($("#msg").innerHTML = `<span class="err">${esc(r.error.message)}</span>`);
+    if (signup && !r.data.session) return ($("#msg").textContent = "Account created. Check your email to confirm, then log in.");
+    route();
+  };
+  $("#in").onclick = () => go(false);
+  $("#up").onclick = () => go(true);
+}
+
+// ---------- Home: campaign list + new campaign ----------
+async function homeView() {
+  const { data: list, error } = await sb.from("campaigns").select("*").order("created_at", { ascending: false });
+  const nextMonth = new Date(); nextMonth.setMonth(nextMonth.getMonth() + 1, 1);
+  $("#app").innerHTML = `
+  <div class="card"><h2>New campaign</h2>
+    <div class="grid2">
+      <div><label>Client</label><input id="cl" placeholder="e.g. Skyland Living"></div>
+      <div><label>Brand</label><input id="br" placeholder="e.g. Skyland Juhu"></div>
+      <div><label>Month</label><input id="mo" type="month" value="${nextMonth.toISOString().slice(0, 7)}"></div>
+    </div>
+    <div style="margin-top:14px"><button class="primary" id="create">Create campaign</button></div>
+  </div>
+  <div class="card"><h2>Your campaigns</h2>
+    ${error ? `<p class="err">${esc(error.message)}</p>` : ""}
+    <div class="list">${(list || []).map((c) => `<a href="#c/${c.id}"><b>${esc(c.brand_name)}</b> <span class="muted">· ${esc(c.client_name)} · ${new Date(c.month_start).toLocaleDateString("en-IN", { month: "long", year: "numeric" })} · stage: ${c.current_stage}</span></a>`).join("") || `<p class="muted">No campaigns yet.</p>`}</div>
+  </div>`;
+  $("#create").onclick = async () => {
+    const client_name = $("#cl").value.trim(), brand_name = $("#br").value.trim(), month = $("#mo").value;
+    if (!client_name || !brand_name || !month) return toast("Fill client, brand and month.");
+    const { data, error } = await sb.from("campaigns").insert({ client_name, brand_name, month_start: month + "-01" }).select().single();
+    if (error) return toast(error.message);
+    location.hash = "c/" + data.id;
+  };
+}
+
+// ---------- Campaign: the gated flow ----------
+const BRIEF_FIELDS = [
+  ["goal", "Goal for the month", "e.g. 20 site-visit enquiries for the new property"],
+  ["audience", "Audience", "e.g. NMIMS first-year students and their parents"],
+  ["platforms", "Platforms", "e.g. Instagram, LinkedIn"],
+  ["posts_per_week", "Posts per week", "e.g. 3"],
+  ["tone", "Tone of voice", "e.g. warm, premium, reassuring for parents"],
+  ["key_messages", "Key messages and approved claims", "Only facts you are happy to see in posts"],
+  ["avoid", "Things to avoid", "e.g. no discount talk, no competitor names"],
+];
+
+async function campaignView(id) {
+  const [{ data: c }, { data: versions }, { data: approvals }] = await Promise.all([
+    sb.from("campaigns").select("*").eq("id", id).maybeSingle(),
+    sb.from("campaign_versions").select("*").eq("campaign_id", id).order("version_no", { ascending: false }),
+    sb.from("campaign_approvals").select("*").eq("campaign_id", id).order("created_at", { ascending: false }),
+  ]);
+  if (!c) { $("#app").innerHTML = `<div class="card">Campaign not found. <a href="#">Back</a></div>`; return; }
+  const of = (stage) => versions.filter((v) => v.stage === stage);
+  const latest = (stage) => of(stage)[0];
+  const approved = (stage) => of(stage).find((v) => v.status === "approved");
+  const briefOk = approved("brief"), calOk = approved("calendar");
+  const step = (name, done, on) => `<div class="step ${done ? "done" : on ? "on" : ""}">${done ? "✓ " : ""}${name}</div>`;
+
+  $("#app").innerHTML = `
+  <p><a href="#">← All campaigns</a></p>
+  <div class="card"><h2>${esc(c.brand_name)} <span class="muted">· ${esc(c.client_name)} · ${new Date(c.month_start).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</span></h2>
+    <div class="steps">${step("1. Brief", !!briefOk, !briefOk)}${step("2. Calendar", !!calOk, briefOk && !calOk)}${step("3. Done", !!calOk, false)}</div>
+  </div>
+  <div id="brief" class="card"></div>
+  <div id="cal" class="card"></div>
+  <div class="card"><h3>Approval trail</h3><div class="hist">${approvals.map((a) => {
+    const v = versions.find((x) => x.id === a.version_id);
+    return `<div>${a.decision === "approved" ? "✅ Approved" : "✏️ Changes requested"} · ${v ? v.stage + " v" + v.version_no : ""} · ${esc(a.approver_email)} · ${fmtDate(a.created_at)}${a.note ? ` · “${esc(a.note)}”` : ""}</div>`;
+  }).join("") || `<p class="muted">Nothing decided yet.</p>`}</div></div>`;
+
+  renderBrief(c, latest("brief"), of("brief"));
+  renderCalendar(c, latest("calendar"), of("calendar"), briefOk);
+}
+
+function history(list) {
+  return list.length ? `<details style="margin-top:12px"><summary class="muted">All versions (${list.length})</summary><div class="hist">${list.map((v) => `<div>v${v.version_no} · <span class="pill ${v.status}">${v.status.replace("_", " ")}</span> · by ${v.created_by} · ${fmtDate(v.created_at)}</div>`).join("")}</div></details>` : "";
+}
+
+// Save a new version (approved versions are never edited; they are frozen by the database).
+async function saveVersion(c, stage, content, created_by = "human") {
+  const { data: prev } = await sb.from("campaign_versions").select("version_no").eq("campaign_id", c.id).eq("stage", stage).order("version_no", { ascending: false }).limit(1).maybeSingle();
+  await sb.from("campaign_versions").update({ status: "superseded" }).eq("campaign_id", c.id).eq("stage", stage).eq("status", "in_review");
+  const { error } = await sb.from("campaign_versions").insert({ campaign_id: c.id, stage, version_no: (prev?.version_no ?? 0) + 1, content, created_by });
+  if (error) throw error;
+}
+
+async function decide(c, v, decision, note) {
+  const { error: e1 } = await sb.from("campaign_approvals").insert({ campaign_id: c.id, version_id: v.id, decision, note: note || null });
+  if (e1) return toast(e1.message);
+  if (decision === "approved") {
+    const { error: e2 } = await sb.from("campaign_versions").update({ status: "approved" }).eq("id", v.id);
+    if (e2) return toast(e2.message);
+    await sb.from("campaigns").update({ current_stage: v.stage === "brief" ? "calendar" : "done" }).eq("id", c.id);
+  }
+  toast(decision === "approved" ? "Approved and locked." : "Changes requested.");
+  route();
+}
+
+function reviewBar(c, v, onChanges) {
+  if (!v) return "";
+  if (v.status === "approved") return `<p><span class="pill approved">approved v${v.version_no}</span> <span class="muted">Locked. Editing creates a new version.</span></p>`;
+  if (v.status !== "in_review") return "";
+  setTimeout(() => {
+    $(`#ap-${v.id}`).onclick = () => decide(c, v, "approved");
+    $(`#ch-${v.id}`).onclick = () => { const note = prompt("What should change?"); if (note) onChanges ? onChanges(note) : decide(c, v, "changes_requested", note); };
+  });
+  return `<div class="row" style="margin-top:12px"><span class="pill in_review">in review v${v.version_no}</span><button class="ok" id="ap-${v.id}">Approve</button><button class="warn" id="ch-${v.id}">Request changes</button></div>`;
+}
+
+function renderBrief(c, v, all) {
+  const val = v?.content ?? {};
+  const locked = v?.status === "approved";
+  $("#brief").innerHTML = `<h3>1. Brief</h3>
+    <div class="grid2">${BRIEF_FIELDS.map(([k, label, ph]) => `<div><label>${label}</label><textarea data-k="${k}" placeholder="${esc(ph)}" ${locked ? "disabled" : ""}>${esc(val[k])}</textarea></div>`).join("")}</div>
+    <div class="row" style="margin-top:12px">${locked ? `<button id="newb">Edit as new version</button>` : `<button class="primary" id="saveb">Save brief${v ? " as v" + (v.version_no + 1) : ""}</button>`}</div>
+    ${reviewBar(c, v)}${history(all)}`;
+  if (locked) $("#newb").onclick = () => { $("#brief").querySelectorAll("textarea").forEach((t) => (t.disabled = false)); $("#newb").outerHTML = `<button class="primary" id="saveb">Save as v${v.version_no + 1}</button>`; bindSave(); };
+  const bindSave = () => { const b = $("#saveb"); if (b) b.onclick = async () => {
+    const content = {}; $("#brief").querySelectorAll("textarea").forEach((t) => (content[t.dataset.k] = t.value.trim()));
+    if (!content.goal || !content.audience) return toast("Goal and audience are needed.");
+    try { await saveVersion(c, "brief", content); toast("Brief saved for review."); route(); } catch (e) { toast(e.message); }
+  }; };
+  bindSave();
+}
+
+async function generate(c, feedback) {
+  const btn = $("#gen"); if (btn) { btn.disabled = true; btn.textContent = "Claude is planning the month… (about a minute)"; }
+  const { data, error } = await sb.functions.invoke("generate-calendar", { body: { campaign_id: c.id, feedback } });
+  if (error) {
+    let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {}
+    toast(msg); if (btn) { btn.disabled = false; btn.textContent = "Generate calendar with AI"; } return;
+  }
+  toast("Calendar v" + data.version.version_no + " ready for review."); route();
+}
+
+function renderCalendar(c, v, all, briefOk) {
+  if (!briefOk) { $("#cal").innerHTML = `<h3>2. Calendar</h3><p class="muted">🔒 Approve the brief first. The calendar is built only from an approved brief.</p>`; return; }
+  const posts = v?.content?.posts ?? [];
+  const locked = v?.status === "approved";
+  const cols = ["date", "platform", "pillar", "format", "title", "caption_idea"];
+  $("#cal").innerHTML = `<h3>2. Calendar</h3>
+    ${v ? `<p class="muted">${esc(v.content.summary || "")}</p>` : `<p class="muted">No calendar yet.</p>`}
+    ${posts.length ? `<table><thead><tr>${cols.map((k) => `<th>${k.replace("_", " ")}</th>`).join("")}</tr></thead><tbody>${posts.map((p, i) => `<tr data-i="${i}">${cols.map((k) => `<td data-k="${k}" ${locked ? "" : 'contenteditable="true"'}>${esc(p[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>
+       ${locked ? "" : `<p class="muted">Tip: click any cell to edit, then “Save my edits” (makes a new version).</p>`}` : ""}
+    <div class="row" style="margin-top:12px">
+      ${locked ? "" : `<button class="primary" id="gen">${v ? "Regenerate with AI" : "Generate calendar with AI"}</button>`}
+      ${v && !locked ? `<button id="savec">Save my edits as v${v.version_no + 1}</button>` : ""}
+    </div>
+    ${reviewBar(c, v, async (note) => { await decide(c, v, "changes_requested", note); generate(c, note); })}${history(all)}`;
+  if ($("#gen")) $("#gen").onclick = () => generate(c);
+  if ($("#savec")) $("#savec").onclick = async () => {
+    const edited = [...$("#cal").querySelectorAll("tbody tr")].map((tr) => Object.fromEntries([...tr.children].map((td) => [td.dataset.k, td.textContent.trim()])));
+    try { await saveVersion(c, "calendar", { ...v.content, posts: edited }); toast("Your edits saved for review."); route(); } catch (e) { toast(e.message); }
+  };
+}
+
+route();
+</script>
+</body>
+</html>
