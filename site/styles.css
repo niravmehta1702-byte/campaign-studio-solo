@@ -149,3 +149,6 @@ form.locked input,form.locked textarea,form.locked select{background:var(--linen
 #toast{max-width:min(640px,92vw);text-align:center}
 #clientPick{width:100%;margin:var(--s1) 0 var(--s2);background:transparent;color:var(--linen);border:1px solid #3a3631;font-family:var(--serif);font-size:16px;padding:8px}
 #clientPick option{color:var(--ink);background:var(--canvas)}
+.tplpick{display:block;margin-top:14px;font-size:12px;color:var(--ink-soft,#585858)}
+.tplpick select{display:block;width:100%;margin-top:6px;padding:7px;border:1px solid var(--sand,#D8CFBE);background:#fff;font:inherit;color:var(--ink,#313131)}
+.lockbar .btn{margin-left:8px}
